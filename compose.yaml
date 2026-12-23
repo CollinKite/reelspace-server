@@ -1,0 +1,33 @@
+name: reelspace-server
+services:
+  web:
+    build: .
+    env_file: .env
+    environment:
+      REELSPACE_MODE: live
+      DATABASE_PATH: /data/reelspace.sqlite
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${REELSPACE_PORT:-8787}:3000"
+    volumes:
+      - library-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,nosuid,nodev
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+volumes:
+  library-data:

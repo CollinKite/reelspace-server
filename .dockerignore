@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!next.config.ts
+!postcss.config.mjs
+!tsconfig.json
+!src
+!src/**
+!public
+!public/**
+!scripts
+scripts/*
+!scripts/backup.mjs
+!scripts/setup.ts
+!scripts/setup-lib.ts

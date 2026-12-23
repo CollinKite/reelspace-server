@@ -1,0 +1,57 @@
+# Optional reader for two Plex libraries sharing one filesystem. No host ports.
+services:
+  web:
+    environment:
+      PLEX_INVENTORY_URL: http://inventory:4180
+    networks: [default, library]
+    depends_on:
+      inventory:
+        condition: service_started
+  inventory:
+    image: python:3.13-slim
+    restart: unless-stopped
+    read_only: true
+    user: "1000:1000"
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 24
+    mem_limit: 256m
+    networks: [library]
+    environment:
+      MOVIE_PREFIX: ${PLEX_MOVIE_DIR:?Set the full path of the Plex movie folder}
+      TV_PREFIX: ${PLEX_TV_DIR:?Set the full path of the Plex TV folder}
+    volumes:
+      - type: bind
+        source: ./inventory
+        target: /app
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLEX_DATABASE_DIR:?Set the directory containing the Plex library database}
+        target: /plex
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLEX_MOVIE_DIR}
+        target: /movies
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PLEX_TV_DIR}
+        target: /shows
+        read_only: true
+        bind:
+          create_host_path: false
+    command: [python, -IB, /app/reader.py]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+networks:
+  library:
+    internal: true

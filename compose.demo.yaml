@@ -1,0 +1,21 @@
+name: reelspace-preview
+services:
+  demo:
+    build: .
+    environment:
+      REELSPACE_MODE: demo
+      DATABASE_PATH: ":memory:"
+      APP_ORIGIN: http://127.0.0.1:${REELSPACE_PORT:-8787}
+    ports:
+      - "127.0.0.1:${REELSPACE_PORT:-8787}:3000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,nosuid,nodev
+    init: true
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 10s

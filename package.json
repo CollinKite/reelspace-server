@@ -1,0 +1,55 @@
+{
+  "name": "reelspace",
+  "version": "1.0.0",
+  "description": "Storage-aware media requests for a private Plex library.",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1",
+    "lint": "eslint .",
+    "check": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "e2e": "playwright test",
+    "services": "tsx scripts/check-services.ts",
+    "backup": "node scripts/backup.mjs",
+    "format": "prettier --write src tests scripts/*.ts scripts/*.mjs next.config.ts playwright.config.ts eslint.config.mjs postcss.config.mjs tsconfig.json",
+    "e2e:webkit": "REELSPACE_WEBKIT=1 playwright test",
+    "verify": "npm run lint && npm run check && npm test && npm run build && npm run e2e"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.94.0",
+    "next": "^16.5.3",
+    "radix-ui": "^1.9.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3",
+    "tw-animate-css": "^1.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}
