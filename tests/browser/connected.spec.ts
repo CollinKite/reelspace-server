@@ -27,7 +27,11 @@ async function openClient(browser: Browser, role: string, width = 1350, origin =
     })
   })
   await page.route("https://image.tmdb.org/**", (route) =>
-    route.fulfill({ path: "public/art/orbit-wide.jpg", contentType: "image/jpeg" }),
+    route.fulfill({
+      path: "public/art/orbit-wide.jpg",
+      contentType: "image/jpeg",
+      headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=31919000" },
+    }),
   )
   return page
 }
@@ -64,6 +68,33 @@ async function visit(page: Page, fragment: string) {
   await page.reload()
   await nav(page, fragment)
 }
+
+test("catalog artwork is displayed without accepting a year of persistent caching", async ({ browser }) => {
+  const page = await openClient(browser, "admin")
+  try {
+    await page.addInitScript(() => {
+      const original = window.fetch
+      window.fetch = (url, init) => {
+        if (new URL(url instanceof Request ? url.url : url, location.href).host === "image.tmdb.org") {
+          const request = new Request(url, init)
+          if (request.cache !== "no-store" || request.credentials !== "omit" || request.redirect !== "error")
+            return Promise.reject(new Error("Unsafe catalog artwork request"))
+        }
+        return original(url, init)
+      }
+    })
+    const art = page.waitForRequest("https://image.tmdb.org/**")
+    await login(page)
+    expect((await art).resourceType()).toBe("fetch")
+    for (const selector of [".hero-art img", ".art img"]) {
+      const image = page.locator(selector).first()
+      await expect(image).toHaveAttribute("src", /^blob:/)
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    }
+  } finally {
+    await page.context().close()
+  }
+})
 
 test("two real browser sessions from Plex onboarding to import, reviewed removal and revocation", async ({
   browser,
@@ -327,7 +358,7 @@ test("real Swift network client exercises the isolated Next.js routes", async ()
     "Requires the macOS client test project",
   )
   test.setTimeout(150000)
-  const cmd = await promisify(execFile)("swift", ["test", "--package-path", "ios"], {
+  const cmd = await promisify(execFile)("swift", ["test", "--package-path", "ios", "--jobs", "1"], {
     env: { ...process.env, REELSPACE_TEST_FIXTURE: "1" },
   })
   expect(cmd.stdout + cmd.stderr).toContain("0 failures")
@@ -593,6 +624,7 @@ test("two members see existing files and race for the same season without duplic
         return route.fulfill({
           path: "public/art/" + (file && allowed.includes(file) ? file : "orbit.jpg"),
           contentType: "image/jpeg",
+          headers: { "Access-Control-Allow-Origin": "*" },
         })
       })
     }

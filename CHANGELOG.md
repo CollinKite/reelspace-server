@@ -1,5 +1,11 @@
 # Reelspace Server releases
 
+## 1.0.1
+
+- Refresh catalog details and artwork on a 60-day schedule. When the catalog is offline, requests, saved choices, ownership and storage balances stay intact.
+- Fetch posters without persistent browser caching. Keep local artwork available in the demo.
+- Exclude cached catalog fields from new portable backups. Restored servers can refresh missing details from your catalog.
+
 ## 1.0.0
 
 First public server release. Runs beside Plex on a Linux Docker host and serves a mobile web app.

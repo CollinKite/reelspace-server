@@ -168,6 +168,13 @@ export function poster(row?: Managed) {
   )
   if (file) return "https://image.tmdb.org/t/p/w500/" + file[1]
 }
+function artwork(row: Managed | undefined, previous?: Media) {
+  const fresh = poster(row)
+  // A scan can reuse the same poster for months. Carry the timestamp with
+  // the URL, even when copying it to a season or an archived holding.
+  if (fresh && fresh !== previous?.poster) return { poster: fresh, artworkFetchedAt: Date.now() }
+  return { poster: previous?.poster, artworkFetchedAt: previous?.artworkFetchedAt }
+}
 function externalQueue(managers: Record<Kind, Manager>, entries: Entry[]) {
   const pending = new Map<string, number>()
   for (const kind of ["movie", "tv"] as const) {
@@ -247,7 +254,7 @@ export function buildIndex(
       synopsis: item.synopsis,
       genres: [],
       tvdbId: item.tvdbId,
-      poster: poster(manager) || prior.get(id)?.media.poster,
+      ...artwork(manager, prior.get(id)?.media),
       external: kind === "tv" && partial ? "partial" : "available",
       plexUrl: plexLink(server, item.key),
       seriesProfile: kind === "tv" ? profileId : undefined,
@@ -300,7 +307,7 @@ export function buildIndex(
       year: row.year || 0,
       synopsis: (row.overview || "").slice(0, 2500),
       genres: [],
-      poster: poster(row) || prior.get(id)?.media.poster,
+      ...artwork(row, prior.get(id)?.media),
       diskFormat: extra.format,
       external: "available",
     }

@@ -218,6 +218,7 @@ export class MediaServices {
     path: string,
     service: string,
     body?: unknown,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     if (!endpoint) throw offline(service)
     let response: Response
@@ -234,7 +235,7 @@ export class MediaServices {
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(body ? 22000 : 12000),
+        signal: signal ?? AbortSignal.timeout(body ? 22000 : 12000),
       })
     } catch {
       throw offline(service)
@@ -252,15 +253,17 @@ export class MediaServices {
       throw offline(service)
     }
   }
-  private seerr(path: string, body?: unknown) {
-    return this.call(this.config.overseerr, "/api/v1/" + path, "Overseerr", body)
+  private seerr(path: string, body?: unknown, signal?: AbortSignal) {
+    return this.call(this.config.overseerr, "/api/v1/" + path, "Overseerr", body, signal)
   }
-  private catalog(seerrPath: string, tmdbPath: string) {
-    if (!this.config.direct) return this.seerr(seerrPath)
+  private catalog(seerrPath: string, tmdbPath: string, signal?: AbortSignal) {
+    if (!this.config.direct) return this.seerr(seerrPath, undefined, signal)
     return this.call(
       { url: "https://api.themoviedb.org/3", key: this.config.direct.readToken },
       "/" + tmdbPath,
       "TMDB",
+      undefined,
+      signal,
     )
   }
   private arr(kind: Kind, path: string, body?: unknown) {
@@ -338,7 +341,12 @@ export class MediaServices {
   private popularUS() {
     if (this.tvShelf && this.tvShelf.until > Date.now()) return this.tvShelf.value
     const value = this.loadUS()
-    this.tvShelf = { value, until: Date.now() + 5 * 60_000 }
+    const ttl = 5 * 60_000
+    this.tvShelf = { value, until: Date.now() + ttl }
+    // Release the last response even if no one opens Discover again.
+    setTimeout(() => {
+      if (this.tvShelf?.value === value) this.tvShelf = undefined
+    }, ttl).unref()
     // Share concurrent reads. Retry promptly if a service was temporarily unavailable.
     void value.then(
       (result) => {
@@ -467,12 +475,8 @@ export class MediaServices {
       demand(media, "Title not found in this demo library.", 404, "missing")
       return { media }
     }
-    demand(/^(movie|tv)-[1-9]\d{0,9}$/.test(id), "Invalid media identifier.")
-    const [type, key] = id.split("-")
-    const path = type + "/" + key
-    const raw = await this.catalog(path, type === "tv" ? path + "?append_to_response=external_ids" : path)
-    const media = this.normalize(raw, type as Kind)
-    demand(media && media.id === id, "This title is unavailable.", 404, "missing")
+    const { media, raw } = await this.catalogDetail(id)
+    const type = media.kind
     if (type === "movie" && this.config.direct) media.external = (await this.inspect(media, [])).external
     if (type === "tv" && media.tvdbId && media.seasons?.length) {
       const series = await this.findSeries(media.tvdbId)
@@ -494,6 +498,22 @@ export class MediaServices {
       }
     }
     return { media, info: this.config.direct ? undefined : (infoSchema.parse(raw).mediaInfo ?? undefined) }
+  }
+  async catalogDetail(id: string, signal?: AbortSignal) {
+    demand(/^(movie|tv)-[1-9]\d{0,9}$/.test(id), "Invalid media identifier.")
+    const [type, key] = id.split("-")
+    const path = type + "/" + key
+    const raw = await this.catalog(
+      path,
+      type === "tv" ? path + "?append_to_response=external_ids" : path,
+      signal,
+    )
+    const media = this.normalize(raw, type as Kind)
+    demand(media && media.id === id, "This title is unavailable.", 404, "missing")
+    // Only detail records can become saved titles or requests. Catalog
+    // listings stay identical across viewers and are never written to disk.
+    media.catalogFetchedAt = Date.now()
+    return { media, raw }
   }
   private async findSeries(tvdbId: number) {
     const results = parse(z.array(arrSchema), await this.arr("tv", "series?tvdbId=" + tvdbId), "Sonarr")
@@ -743,14 +763,17 @@ export class MediaServices {
     // Posters are optional. Enrich only new records with missing artwork,
     // using the configured catalog, never a Plex-provided external URL.
     const missing = index.items.filter((t) => !t.media.poster && !t.media.id.startsWith("plex-")).slice(0, 24)
-    const deadline = Date.now() + 3500
+    const budget = AbortSignal.timeout(3500)
     const worker = async () => {
-      while (missing.length && Date.now() < deadline) {
+      while (missing.length && !budget.aborted) {
         const t = missing.shift()!
         const path = t.media.id.replace("-", "/")
         try {
-          const remote = this.normalize(await this.catalog(path, path), t.media.kind)
-          if (remote?.id === t.media.id) t.media.poster = remote.poster
+          const remote = this.normalize(await this.catalog(path, path, budget), t.media.kind)
+          if (remote?.id === t.media.id && remote.poster) {
+            t.media.poster = remote.poster
+            t.media.artworkFetchedAt = Date.now()
+          }
         } catch {
           /* The local library is still available without artwork. */
         }
@@ -759,7 +782,7 @@ export class MediaServices {
     await Promise.all([
       this.importDates(index),
       this.confirmEmpty(index, previous, [...entries, ...prior]),
-      ...Array.from({ length: 3 }, worker),
+      ...Array.from({ length: 2 }, worker),
     ])
     return index
   }

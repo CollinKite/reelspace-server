@@ -506,7 +506,8 @@ export class Library {
   }
   async save(a: Actor, id: string, saved: boolean) {
     this.store.actor(a)
-    const media = saved ? (this.store.title(a.room, id)?.media ?? (await this.media.detail(id))) : null
+    const local = saved ? this.store.title(a.room, id)?.media : undefined
+    const media = local ? { ...local, localMetadata: true } : saved ? await this.media.detail(id) : null
     this.store.transaction(() => {
       this.store.actor(a)
       if (!media) this.store.run("DELETE FROM saved WHERE person=? AND media=?", a.id, id)
@@ -1063,6 +1064,21 @@ export class Library {
       this.refreshing = undefined
     }
   }
+  private catalogCursor = ""
+  private async restoreCatalog() {
+    const ids = this.store.missingCatalog(this.catalogCursor)
+    if (!ids.length) return
+    const budget = AbortSignal.timeout(2500)
+    const restore = async () => {
+      while (ids.length && !budget.aborted) {
+        const id = ids.shift()!
+        this.catalogCursor = id
+        const result = await this.media.catalogDetail(id, budget).catch(() => undefined)
+        if (result) this.store.restoreCatalog(result.media)
+      }
+    }
+    await Promise.all([restore(), restore()])
+  }
   async syncRoom(room: string) {
     const config = this.store.config
     if (!config.live || room !== "live") return
@@ -1121,6 +1137,7 @@ export class Library {
           }
         }
       })
+      await this.restoreCatalog()
       const list = this.store
         .entries(room)
         .filter(

@@ -1,5 +1,5 @@
 "use client"
-import { useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import {
   Film,
   LoaderCircle,
@@ -73,6 +73,83 @@ export function Empty({
     </section>
   )
 }
+type ArtworkProps = {
+  src: string
+  className?: string
+  loading?: "lazy" | "eager"
+  fetchPriority?: "high" | "low" | "auto"
+  onError: () => void
+}
+
+export function Artwork(props: ArtworkProps) {
+  if (/^\/art\/[\w-]+\.(?:jpg|png|webp)$/i.test(props.src)) return <img {...props} alt="" />
+  // Reset immediately when a carousel or recycled row switches titles.
+  return <RemoteArtwork key={props.src} {...props} />
+}
+
+function RemoteArtwork({ src, onError, ...props }: ArtworkProps) {
+  const target = useRef<HTMLImageElement>(null)
+  const [url, setURL] = useState<string>()
+  const failed = useEffectEvent(onError)
+  const lazy = props.loading === "lazy"
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    let objectURL: string | undefined
+    let observer: IntersectionObserver | undefined
+
+    async function load() {
+      try {
+        if (!/^https:\/\/image\.tmdb\.org\/t\/p\/(?:w500|w1280)\/[\w-]+\.(?:jpg|png|webp)$/i.test(src))
+          throw new Error("Invalid artwork URL")
+        // A direct <img> would let the CDN persist this file for a year.
+        const response = await fetch(src, {
+          signal,
+          cache: "no-store",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          redirect: "error",
+        })
+        const limit = 12 * 1024 * 1024
+        if (
+          !response.ok ||
+          !/^image\/(?:jpeg|png|webp)(?:;|$)/i.test(response.headers.get("content-type") ?? "") ||
+          Number(response.headers.get("content-length")) > limit
+        ) {
+          await response.body?.cancel()
+          throw new Error("Invalid artwork response")
+        }
+        const image = await response.blob()
+        if (signal.aborted) return
+        if (!image.size || image.size > limit) throw new Error("Invalid artwork size")
+        objectURL = URL.createObjectURL(image)
+        setURL(objectURL)
+      } catch {
+        if (!signal.aborted) failed()
+      }
+    }
+
+    if (lazy && target.current && "IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (!signal.aborted && entries.some((entry) => entry.isIntersecting)) {
+            observer?.disconnect()
+            void load()
+          }
+        },
+        { rootMargin: "320px" },
+      )
+      observer.observe(target.current)
+    } else void load()
+    return () => {
+      observer?.disconnect()
+      controller.abort()
+      if (objectURL) URL.revokeObjectURL(objectURL)
+    }
+  }, [src, lazy])
+  return <img {...props} ref={target} src={url} alt="" onError={onError} />
+}
+
 export function Art({
   media,
   className = "",
@@ -86,9 +163,8 @@ export function Art({
   return (
     <span className={"art " + className}>
       {media.poster && bad !== media.poster ? (
-        <img
+        <Artwork
           src={media.poster}
-          alt=""
           loading={eager ? "eager" : "lazy"}
           onError={() => setBad(media.poster!)}
         />

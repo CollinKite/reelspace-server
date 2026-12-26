@@ -22,6 +22,10 @@ export interface Season {
   external?: External
 }
 export interface Media {
+  catalogFetchedAt?: number
+  catalogMissing?: true | "artwork"
+  localMetadata?: boolean
+  artworkFetchedAt?: number
   id: string
   kind: Kind
   title: string

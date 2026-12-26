@@ -53,6 +53,12 @@ export default function Privacy() {
         advertising or third-party analytics.
       </p>
       <p>
+        This server refreshes or clears cached catalog details and artwork links after 60 days. Saved choices,
+        library records, ownership, request history and storage balances remain separate. A title may show a
+        temporary label while its details are unavailable. The web client requests remote artwork without
+        saving it to the browser’s HTTP cache.
+      </p>
+      <p>
         The website uses a session cookie, a random sign-in identifier and temporary sign-in data. The Apple
         app stores the server address and a random identifier locally and protects its session credential in
         the Keychain. Your server uses this identifier to generate a server-specific client ID for Plex. The

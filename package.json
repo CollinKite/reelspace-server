@@ -1,6 +1,6 @@
 {
   "name": "reelspace",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Storage-aware media requests for a private Plex library.",
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",

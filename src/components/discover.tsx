@@ -25,6 +25,7 @@ import { Checkbox } from "./ui/checkbox"
 import { StoredDetails } from "./library"
 import {
   Art,
+  Artwork,
   Availability,
   Busy,
   Empty,
@@ -114,10 +115,9 @@ function Hero({
     >
       <div className="hero-art">
         {media.backdrop && failed !== media.id ? (
-          <img
+          <Artwork
             key={media.id}
             src={media.backdrop}
-            alt=""
             fetchPriority="high"
             onError={() => setFailed(media.id)}
           />
@@ -199,7 +199,7 @@ function Poster({
       </span>
       <strong>{media.title}</strong>
       <span className="poster-meta">
-        {media.year || "Upcoming"}
+        {media.year || (media.catalogMissing === true ? "Details unavailable" : "Upcoming")}
         {media.genres[0] && (
           <>
             <span>·</span>

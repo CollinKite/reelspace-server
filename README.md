@@ -135,6 +135,12 @@ The optional reader supports a local Plex database and two media roots on **one 
 
 For external removals, review monitoring in the manager to avoid a new download. Let Plex and both managers rescan, then sync. Missing or conflicting evidence can hold the charge until healthy scans confirm the change. A removal record supports a later request but cannot restore a file.
 
+## Catalog details and artwork
+
+Version 1.0.1 checks saved titles, requests, archived records and library artwork at startup and periodically. A catalog lookup is valid for 60 days. A library scan or request edit does not reset its age. An unverified title may temporarily show a number while the catalog is unreachable. Sync to fetch a fresh description when the service returns. Your choice, season claims, approval state and storage balances stay intact.
+
+New portable backups exclude cached catalog fields and artwork links. The updated server also checks restored copies before serving them. Backups made before this upgrade may still hold old responses. Review your backup retention policy and replace old copies with verified exports before the provider’s retention window ends. Check other services independently. See the [TMDB API terms](https://www.themoviedb.org/api-terms-of-use).
+
 ## Backup and upgrades
 
 Make an online backup and save a copy outside the project. The copy removes sessions, outstanding invitations, sign-in challenges and rate limits. It retains private account and library data.

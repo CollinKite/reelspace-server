@@ -24,6 +24,7 @@ import { demoProfiles, demoSizes, sample } from "../lib/demo"
 import { demand } from "./errors"
 import type { Config } from "./config"
 import { poolInfo, type Index } from "./inventory"
+import { purgeCatalog } from "./catalog-retention"
 
 export const day = 86400000
 export const nonce = () => randomBytes(32).toString("base64url")
@@ -51,6 +52,7 @@ const parse = <T>(s: unknown): T => JSON.parse(String(s))
 const schema = `
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
+PRAGMA secure_delete=ON;
 PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, data TEXT NOT NULL, touched INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS members (
@@ -106,6 +108,7 @@ CREATE TABLE IF NOT EXISTS limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL,
 export class Store {
   readonly db: DatabaseSync
   private nextCleanup = 0
+  private readonly cleanupPeriod = 3_600_000
   constructor(public config: Config) {
     if (config.db !== ":memory:") mkdirSync(dirname(config.db), { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(config.db)
@@ -121,6 +124,18 @@ export class Store {
         )
       })
     this.cleanup()
+    // An installed server may run for months without opening the app.
+    if (config.live && config.db !== ":memory:") {
+      const timer = setInterval(() => {
+        if (!this.db.isOpen) return clearInterval(timer)
+        try {
+          this.maintain()
+        } catch {
+          console.warn("Reelspace will retry scheduled storage maintenance.")
+        }
+      }, this.cleanupPeriod)
+      timer.unref()
+    }
     if (config.live)
       this.transaction(() => {
         if (!this.one("SELECT id FROM rooms WHERE id='live'"))
@@ -163,16 +178,25 @@ export class Store {
       throw e
     }
   }
+  private maintain() {
+    const now = Date.now()
+    if (now >= this.nextCleanup || now < this.nextCleanup - this.cleanupPeriod) this.cleanup()
+  }
   cleanup() {
-    this.nextCleanup = Date.now() + 3_600_000
+    const now = Date.now()
     for (const table of ["sessions", "pins", "limits", "invites"])
       this.run("DELETE FROM " + table + " WHERE expires<=?", Date.now())
     this.run("DELETE FROM rooms WHERE id!='live' AND touched<?", Date.now() - 14 * day)
-    this.run("DELETE FROM events WHERE at<?", Date.now() - 90 * day)
+    const events = this.run("DELETE FROM events WHERE at<?", now - 90 * day)
+    if (this.config.live) {
+      const expired = this.transaction(() => purgeCatalog(this.db, now))
+      if (expired || events.changes) this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+    }
+    this.nextCleanup = now + this.cleanupPeriod
   }
   limit(key: string, n: number, period = 60000) {
     const now = Date.now()
-    if (now >= this.nextCleanup) this.cleanup()
+    this.maintain()
     const r = this.one(
       `INSERT INTO limits(key,count,expires) VALUES (?,1,?)
       ON CONFLICT(key) DO UPDATE SET count=CASE WHEN expires<=? THEN 1 ELSE count+1 END,
@@ -208,6 +232,61 @@ export class Store {
       p.plexId,
       json({ ...p, revision, used: 0, reserved: 0 }),
     )
+  }
+  missingCatalog(after: string) {
+    // One fetch per title across the saved list and every request. Rotate
+    // past unavailable titles rather than blocking later records.
+    return this.db
+      .prepare(
+        `
+      SELECT media FROM (
+        SELECT media FROM requests WHERE room='live' AND json_extract(data,'$.media.catalogMissing') IS NOT NULL
+        UNION
+        SELECT media FROM saved WHERE person IN (SELECT id FROM members WHERE room='live')
+          AND json_extract(data,'$.catalogMissing') IS NOT NULL
+        UNION
+        SELECT json_extract(data,'$.media.id') AS media FROM removed_media WHERE room='live'
+          AND json_extract(data,'$.media.catalogMissing')='artwork'
+      ) ORDER BY media<=?, media LIMIT 12`,
+      )
+      .all(after)
+      .map((row) => String(row.media))
+  }
+  restoreCatalog(media: Media) {
+    // Replacing only still-missing fields makes a late network reply harmless
+    // after an unsave, ownership transfer, deletion, or intervening sync.
+    this.transaction(() => {
+      this.run(
+        `UPDATE saved SET data=? WHERE media=? AND json_extract(data,'$.catalogMissing')=1
+        AND person IN (SELECT id FROM members WHERE room='live')`,
+        json(media),
+        media.id,
+      )
+      this.run(
+        `UPDATE requests SET data=json_set(data,'$.media',json(?))
+        WHERE room='live' AND media=? AND json_extract(data,'$.media.catalogMissing')=1`,
+        json(media),
+        media.id,
+      )
+      for (const table of ["saved", "requests", "removed_media"]) {
+        const path = table === "saved" ? "$" : "$.media"
+        const room =
+          table === "saved" ? "person IN (SELECT id FROM members WHERE room='live')" : "room='live'"
+        // Only the optional poster comes from the catalog here. Never replace
+        // library titles, episode counts, file identities or removal dates.
+        const patch = JSON.stringify({
+          catalogMissing: null,
+          poster: media.poster,
+          artworkFetchedAt: media.poster ? media.catalogFetchedAt : undefined,
+        })
+        this.run(
+          `UPDATE ${table} SET data=json_patch(data,?)
+          WHERE ${room} AND json_extract(data,'${path}.id')=? AND json_extract(data,'${path}.catalogMissing')='artwork'`,
+          table === "saved" ? patch : '{"media":' + patch + "}",
+          media.id,
+        )
+      }
+    })
   }
   entries(room: string) {
     return this.all<Entry>("SELECT data FROM requests WHERE room=?", room).sort(
